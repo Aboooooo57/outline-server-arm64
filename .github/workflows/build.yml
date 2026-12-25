@@ -1,0 +1,86 @@
+name: Build ARM64 image
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/aboooooo57/outline-server-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read upstream version
+        run: grep -E '^UPSTREAM_[A-Z]+=[A-Za-z0-9./_-]+$' upstream.env >> "$GITHUB_ENV"
+
+      - name: Check out the official Outline Server source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ env.UPSTREAM_COMMIT }}
+          path: upstream
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 26
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: upstream/go.mod
+          cache: false
+
+      - name: Install dependencies
+        working-directory: upstream
+        run: npm ci
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+      - name: Run Outline's unit tests
+        working-directory: upstream
+        run: ./task shadowbox:test
+
+      - name: Build with Outline's own ARM64 target
+        working-directory: upstream
+        run: ./task shadowbox:docker:build TARGET_ARCH=aarch64 VERSION="$UPSTREAM_VERSION" IMAGE_NAME=localhost/outline/shadowbox:base
+
+      - name: Collect license texts
+        run: ./scripts/collect-licenses.sh upstream localhost/outline/shadowbox:base licenses
+
+      - name: Add licenses and labels
+        run: |
+          docker build --platform linux/arm64 \
+            --build-arg BASE_IMAGE=localhost/outline/shadowbox:base \
+            --build-arg VERSION="$UPSTREAM_VERSION" \
+            --build-arg UPSTREAM_COMMIT="$UPSTREAM_COMMIT" \
+            -t "$IMAGE:$UPSTREAM_VERSION" -t "$IMAGE:latest" .
+
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh "$IMAGE:$UPSTREAM_VERSION"
+
+      - name: Publish
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$UPSTREAM_VERSION"
+          docker push "$IMAGE:latest"
+          docker logout ghcr.io

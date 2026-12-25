@@ -1,0 +1,12 @@
+outline-server-arm64
+Copyright 2026 Aboooooo57
+
+The files in this repository (build workflow, scripts, Dockerfile and
+documentation) are licensed under the Apache License, Version 2.0.
+
+This is an unofficial build. It is not affiliated with, sponsored by or
+endorsed by the Outline Foundation, Jigsaw or Google. "Outline" is used only
+to describe the software that is packaged here.
+
+The container image contains third-party software, unmodified, under its own
+licenses. See THIRD_PARTY_NOTICES.md.

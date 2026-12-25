@@ -1,0 +1,7 @@
+upstream/
+licenses/
+*.txt
+*.key
+*.crt
+*.pem
+.env
